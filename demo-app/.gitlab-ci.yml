@@ -1,0 +1,28 @@
+stages:
+  - test
+  - publish
+
+variables:
+  HARBOR_HOST: harbor.devops.lab
+  HARBOR_REPOSITORY: harbor.devops.lab/dev/demo-app
+
+test:
+  stage: test
+  image: python:3.13-slim
+  script:
+    - pip install -r requirements.txt
+    - python -m unittest -v
+
+publish:
+  stage: publish
+  image: docker:28-cli
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"'
+  script:
+    - export DOCKER_CONFIG="$(mktemp -d)"
+    - trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+    - IMAGE="$HARBOR_REPOSITORY:$CI_COMMIT_SHA"
+    - printf '%s' "$HARBOR_PASSWORD" | docker login "$HARBOR_HOST" --username "$HARBOR_USER" --password-stdin
+    - docker build --build-arg "APP_VERSION=$CI_COMMIT_SHA" --tag "$IMAGE" .
+    - docker push "$IMAGE"
+    - docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE"
